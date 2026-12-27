@@ -10,6 +10,7 @@
 #include "lamp_controller.h"
 #include "led/single_led.h"
 #include "assets/lang_config.h"
+#include "car_motor.h"
 
 #include <esp_log.h>
 #include <driver/i2c_master.h>
@@ -179,9 +180,9 @@ private:
         });
     }
 
-    // 物联网初始化，逐步迁移到 MCP 协议
+    // 物联网初始化：用小车 MCP 控车替换原 LampController（LAMP_GPIO=18 与右轮冲突）
     void InitializeTools() {
-        static LampController lamp(LAMP_GPIO);
+        InitCarMotor();
     }
 
 public:
