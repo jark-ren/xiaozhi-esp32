@@ -1,6 +1,6 @@
 #pragma once
 // 小智AI 智能小车 MCP 控车模块 · ESP32-S3 + L9110S
-// 接线：GPIO17 -> A-1A, GPIO18 -> A-1B（右轮）；GPIO10 -> B-1A, GPIO11 -> B-1B（左轮）
+// 接线：GPIO17 -> A-1A, GPIO18 -> A-1B（右轮）；GPIO10 -> B-1A, GPIO11 -> B-1B（左轮） 
 // 放到 main/boards/bread-compact-wifi/car_motor.h，并在 compact_wifi_board.cc 中调用 InitCarMotor()
 
 #include <string>
