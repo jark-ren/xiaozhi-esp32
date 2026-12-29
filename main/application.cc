@@ -22,13 +22,19 @@
 
 #define TAG "Application"
 
-// 小智小车连续控车补丁：服务端在 MCP 控车后主动发 goodbye 关闭音频通道，
-// 这里记住「刚控过车」，自动重开音频通道继续聆听，免每次重新唤醒。
+// 小智小车连续控车补丁 v2：服务端在 MCP 控车后主动发 goodbye 关闭音频通道，
+// 延迟 1.8s 避开服务端会话清理期再重开，带 30s 时效与防重入，避免误触「登录服务器」。
 static int s_car_relisten_budget = 0;
+static uint32_t s_car_last_ctrl_tick = 0;
+static bool s_car_relisten_running = false;
 
 static void CarRelistenTask(void* arg) {
-    vTaskDelay(pdMS_TO_TICKS(600));
-    Application::GetInstance().StartListening();
+    vTaskDelay(pdMS_TO_TICKS(1800));
+    s_car_relisten_running = false;
+    if (s_car_relisten_budget > 0 &&
+        (xTaskGetTickCount() - s_car_last_ctrl_tick) < pdMS_TO_TICKS(30000)) {
+        Application::GetInstance().StartListening();
+    }
     vTaskDelete(nullptr);
 }
 
@@ -661,9 +667,11 @@ void Application::InitializeProtocol() {
             auto display = Board::GetInstance().GetDisplay();
             display->SetChatMessage("system", "");
             SetDeviceState(kDeviceStateIdle);
-            // 小车连续控制：服务端发 goodbye 后自动重开通道继续聆听
-            if (s_car_relisten_budget > 0) {
+            // 小车连续控制：服务端发 goodbye 后延迟重开通道，避免会话未清理完导致断开
+            if (s_car_relisten_budget > 0 && !s_car_relisten_running &&
+                (xTaskGetTickCount() - s_car_last_ctrl_tick) < pdMS_TO_TICKS(30000)) {
                 s_car_relisten_budget--;
+                s_car_relisten_running = true;
                 ESP_LOGI(TAG, "Car control: auto re-listen (left %d)", s_car_relisten_budget);
                 xTaskCreate(CarRelistenTask, "car_relisten", 2048, nullptr, 2, nullptr);
             }
@@ -817,7 +825,8 @@ void Application::InitializeProtocol() {
             if (cJSON_IsObject(payload)) {
                 CJsonStringUniquePtr payload_str(cJSON_PrintUnformatted(payload));
                 if (payload_str && strstr(payload_str.get(), "self.car.control") != nullptr) {
-                    s_car_relisten_budget = 3;  // 允许控车后自动续听 3 轮
+                    s_car_last_ctrl_tick = xTaskGetTickCount();
+                    s_car_relisten_budget = 2;  // 允许控车后自动续听 2 轮
                 }
                 McpServer::GetInstance().ParseMessage(payload);
             }
