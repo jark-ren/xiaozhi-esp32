@@ -22,6 +22,16 @@
 
 #define TAG "Application"
 
+// 小智小车连续控车补丁：服务端在 MCP 控车后主动发 goodbye 关闭音频通道，
+// 这里记住「刚控过车」，自动重开音频通道继续聆听，免每次重新唤醒。
+static int s_car_relisten_budget = 0;
+
+static void CarRelistenTask(void* arg) {
+    vTaskDelay(pdMS_TO_TICKS(600));
+    Application::GetInstance().StartListening();
+    vTaskDelete(nullptr);
+}
+
 Application::Application() : notify_player_(audio_service_) {
     event_group_ = xEventGroupCreate();
 
@@ -651,6 +661,12 @@ void Application::InitializeProtocol() {
             auto display = Board::GetInstance().GetDisplay();
             display->SetChatMessage("system", "");
             SetDeviceState(kDeviceStateIdle);
+            // 小车连续控制：服务端发 goodbye 后自动重开通道继续聆听
+            if (s_car_relisten_budget > 0) {
+                s_car_relisten_budget--;
+                ESP_LOGI(TAG, "Car control: auto re-listen (left %d)", s_car_relisten_budget);
+                xTaskCreate(CarRelistenTask, "car_relisten", 2048, nullptr, 2, nullptr);
+            }
         });
     });
 
@@ -799,6 +815,10 @@ void Application::InitializeProtocol() {
         } else if (strcmp(type->valuestring, "mcp") == 0) {
             auto payload = cJSON_GetObjectItem(root, "payload");
             if (cJSON_IsObject(payload)) {
+                CJsonStringUniquePtr payload_str(cJSON_PrintUnformatted(payload));
+                if (payload_str && strstr(payload_str.get(), "self.car.control") != nullptr) {
+                    s_car_relisten_budget = 3;  // 允许控车后自动续听 3 轮
+                }
                 McpServer::GetInstance().ParseMessage(payload);
             }
         } else if (strcmp(type->valuestring, "system") == 0) {
